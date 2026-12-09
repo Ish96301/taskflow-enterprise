@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>403 Access Denied | TaskFlow</title>
+  <link rel="stylesheet" href="/static/css/styles.css">
+</head>
+<body style="display:grid;place-items:center;min-height:100vh;background:#f8fafc;padding:20px;">
+  <div class="card" style="max-width:460px;text-align:center;padding:36px;">
+    <div style="font-size:44px;font-weight:800;color:#ef4444;">403</div>
+    <h1 style="font-size:20px;font-weight:700;margin:8px 0;">Access Denied</h1>
+    <p style="color:#475569;margin-bottom:20px;">
+      Your role (<strong>{{ user_role.replace("_", " ") }}</strong>) is not authorized to view this dashboard or resource.
+    </p>
+    <a href="{{ home_url }}" class="btn btn-primary">Return to My Dashboard</a>
+  </div>
+</body>
+</html>

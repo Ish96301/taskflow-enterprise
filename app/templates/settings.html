@@ -1,0 +1,76 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Profile &amp; Settings</h1>
+    <p class="page-subtitle">Manage your personal account details and security credentials</p>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><span class="card-title">Personal Information</span></div>
+    <form id="profileForm">
+      <div class="form-group"><label class="form-label">Full Name</label><input type="text" id="profName" class="form-control" required></div>
+      <div class="form-group"><label class="form-label">Job Title</label><input type="text" id="profTitle" class="form-control"></div>
+      <div class="form-group"><label class="form-label">Phone</label><input type="text" id="profPhone" class="form-control"></div>
+      <button type="submit" class="btn btn-primary">Save Profile</button>
+    </form>
+  </div>
+
+  <div class="card">
+    <div class="card-header"><span class="card-title">Change Password</span></div>
+    <form id="passwordForm">
+      <div class="form-group"><label class="form-label">Current Password</label><input type="password" id="curPass" class="form-control" required></div>
+      <div class="form-group"><label class="form-label">New Password (min 8 chars)</label><input type="password" id="newPass" class="form-control" minlength="8" required></div>
+      <button type="submit" class="btn btn-secondary">Update Password</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  const me = await TaskFlow.api("/auth/me");
+  document.getElementById("profName").value = me.full_name || "";
+  document.getElementById("profTitle").value = me.job_title || "";
+  document.getElementById("profPhone").value = me.phone || "";
+
+  document.getElementById("profileForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const updated = await TaskFlow.api("/auth/me", {
+        method: "PATCH",
+        body: JSON.stringify({
+          full_name: document.getElementById("profName").value,
+          job_title: document.getElementById("profTitle").value,
+          phone: document.getElementById("profPhone").value
+        })
+      });
+      TaskFlow.setSession(TaskFlow.getToken(), updated);
+      TaskFlow.toast("Profile updated!", "success");
+    } catch (err) {
+      TaskFlow.toast(err.message, "error");
+    }
+  });
+
+  document.getElementById("passwordForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await TaskFlow.api("/auth/change-password", {
+        method: "POST",
+        body: JSON.stringify({
+          current_password: document.getElementById("curPass").value,
+          new_password: document.getElementById("newPass").value
+        })
+      });
+      TaskFlow.toast("Password updated!", "success");
+      document.getElementById("passwordForm").reset();
+    } catch (err) {
+      TaskFlow.toast(err.message, "error");
+    }
+  });
+});
+</script>
+{% endblock %}

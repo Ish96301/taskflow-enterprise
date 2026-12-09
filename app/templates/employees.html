@@ -1,0 +1,132 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">User &amp; Employee Management</h1>
+    <p class="page-subtitle">Provision accounts with automatic username &amp; password setup</p>
+  </div>
+  <button class="btn btn-primary" onclick="document.getElementById('empModal').classList.add('open')" data-roles="super_admin,project_manager">+ Add User / Employee</button>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr><th>Name</th><th>Username</th><th>Email</th><th>Role</th><th>Department</th><th>Job Title</th><th>Status</th></tr>
+      </thead>
+      <tbody id="empTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Add User Modal -->
+<div class="modal-backdrop" id="empModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2 style="font-size:17px;font-weight:700;">Provision New Account</h2>
+      <button class="modal-close" onclick="document.getElementById('empModal').classList.remove('open')">&times;</button>
+    </div>
+    <form id="empForm">
+      <div class="form-group"><label class="form-label">Full Name</label><input type="text" id="empName" class="form-control" required></div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div class="form-group"><label class="form-label">Work Email</label><input type="email" id="empEmail" class="form-control" required></div>
+        <div class="form-group"><label class="form-label">Username (auto if blank)</label><input type="text" id="empUsername" class="form-control" placeholder="e.g., john.doe"></div>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Password (auto-generated securely if left blank)</label>
+        <input type="text" id="empPass" class="form-control" placeholder="Leave blank to auto-generate">
+      </div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div class="form-group"><label class="form-label">Role</label>
+          <select id="empRole" class="form-control">
+            <option value="employee">Employee</option>
+            <option value="project_manager">Project Manager</option>
+            <option value="super_admin">Super Admin</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Department</label><select id="empDept" class="form-control"></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">Job Title</label><input type="text" id="empTitle" class="form-control" value="Software Engineer"></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Create Account &amp; Generate Credentials</button>
+    </form>
+  </div>
+</div>
+
+<!-- Credentials Created Modal -->
+<div class="modal-backdrop" id="credModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2 style="font-size:17px;font-weight:700;">Account Credentials Ready</h2>
+      <button class="modal-close" onclick="document.getElementById('credModal').classList.remove('open')">&times;</button>
+    </div>
+    <p style="font-size:13px;color:#475569;margin-bottom:12px;">Share these login credentials securely with the new team member:</p>
+    <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:14px;font-family:monospace;font-size:13px;line-height:1.8;" id="credDetails"></div>
+    <button class="btn btn-primary" style="margin-top:14px;width:100%;justify-content:center;" onclick="document.getElementById('credModal').classList.remove('open')">Done</button>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadEmployees() {
+  const users = await TaskFlow.api("/users");
+  document.getElementById("empTableBody").innerHTML = users.map(u => `
+    <tr>
+      <td><strong>${TaskFlow.esc(u.full_name)}</strong></td>
+      <td><code>${TaskFlow.esc(u.username || "-")}</code></td>
+      <td>${TaskFlow.esc(u.email)}</td>
+      <td><span class="badge badge-active">${u.role.replace("_", " ")}</span></td>
+      <td>${TaskFlow.esc(u.department_name || "-")}</td>
+      <td>${TaskFlow.esc(u.job_title || "-")}</td>
+      <td><span class="badge badge-${u.status === 'active' ? 'done' : 'todo'}">${u.status}</span></td>
+    </tr>`).join("");
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  const currentUser = TaskFlow.getUser();
+  if (currentUser && currentUser.role !== "super_admin") {
+    const roleSelect = document.getElementById("empRole");
+    roleSelect.innerHTML = `<option value="employee">Employee</option>`;
+  }
+
+  const depts = await TaskFlow.api("/departments");
+  document.getElementById("empDept").innerHTML = `<option value="">None</option>` +
+    depts.map(d => `<option value="${d.id}">${TaskFlow.esc(d.name)}</option>`).join("");
+  await loadEmployees();
+
+  document.getElementById("empForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const rawPass = document.getElementById("empPass").value.trim();
+    const rawUser = document.getElementById("empUsername").value.trim();
+    try {
+      const created = await TaskFlow.api("/users", {
+        method: "POST",
+        body: JSON.stringify({
+          full_name: document.getElementById("empName").value,
+          email: document.getElementById("empEmail").value,
+          username: rawUser || null,
+          password: rawPass || null,
+          auto_generate_password: !rawPass,
+          role: document.getElementById("empRole").value,
+          department_id: document.getElementById("empDept").value || null,
+          job_title: document.getElementById("empTitle").value
+        })
+      });
+      document.getElementById("empModal").classList.remove("open");
+      document.getElementById("empForm").reset();
+      document.getElementById("credDetails").innerHTML = `
+        <div><strong>Role:</strong> ${TaskFlow.esc(created.role.replace("_", " "))}</div>
+        <div><strong>Email:</strong> ${TaskFlow.esc(created.email)}</div>
+        <div><strong>Username:</strong> ${TaskFlow.esc(created.username)}</div>
+        <div><strong>Password:</strong> ${TaskFlow.esc(created.generated_password)}</div>
+      `;
+      document.getElementById("credModal").classList.add("open");
+      TaskFlow.toast("Account provisioned!", "success");
+      await loadEmployees();
+    } catch (err) {
+      TaskFlow.toast(err.message, "error");
+    }
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,124 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Project Manager Dashboard</h1>
+    <p class="page-subtitle">Manage your assigned projects, team employees, and sprint deliverables</p>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <a href="/employees" class="btn btn-secondary">+ Add Employee</a>
+    <a href="/projects" class="btn btn-primary">Manage Projects</a>
+    <a href="/ai-assistant" class="btn btn-ai">AI Insights</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="card"><div class="kpi-label">Assigned Projects</div><div class="kpi-value" id="pmProjects">-</div><div class="kpi-meta" id="pmActiveProjects">Active: -</div></div>
+  <div class="card"><div class="kpi-label">Team Tasks</div><div class="kpi-value" id="pmTasks">-</div><div class="kpi-meta" id="pmDoneTasks">Done: -</div></div>
+  <div class="card"><div class="kpi-label">Delivery Rate</div><div class="kpi-value" id="pmRate">-%</div><div class="kpi-meta">Across managed projects</div></div>
+  <div class="card"><div class="kpi-label">Overdue Tasks</div><div class="kpi-value" id="pmOverdue" style="color:var(--danger);">-</div><div class="kpi-meta">Needs follow-up</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><span class="card-title">Team Task Status</span></div>
+    <canvas id="pmStatusChart" height="200"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Task Priority Breakdown</span></div>
+    <canvas id="pmPriorityChart" height="200"></canvas>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header">
+    <span class="card-title">My Managed &amp; Assigned Projects (Live)</span>
+    <a href="/projects" class="btn btn-sm btn-secondary">Open Projects</a>
+  </div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Project</th><th>Status</th><th>Tasks</th><th>Progress</th><th>Action</th></tr></thead>
+      <tbody id="pmProjectsBody"></tbody>
+    </table>
+  </div>
+</div>
+<div class="card" style="margin-top:22px;">
+  <div class="card-header"><span class="card-title">Employee Task Progress (My Team)</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Employee</th><th>Total Tasks</th><th>In Progress</th><th>Completed</th><th>Progress</th></tr></thead>
+      <tbody id="pmEmpProgressBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let pmStatusChartObj = null;
+let pmPriorityChartObj = null;
+
+async function refreshManagerDashboard() {
+  try {
+    const data = await TaskFlow.api("/analytics/manager");
+    document.getElementById("pmProjects").textContent = data.kpis.total_projects;
+    document.getElementById("pmActiveProjects").textContent = `In Progress: ${data.kpis.active_projects} | Done: ${data.kpis.completed_projects}`;
+    document.getElementById("pmTasks").textContent = data.kpis.total_tasks;
+    document.getElementById("pmDoneTasks").textContent = `Done: ${data.kpis.completed_tasks}`;
+    document.getElementById("pmRate").textContent = `${data.kpis.completion_rate}%`;
+    document.getElementById("pmOverdue").textContent = data.kpis.overdue_tasks;
+
+    const empProg = data.employee_progress || [];
+    document.getElementById("pmEmpProgressBody").innerHTML = empProg.length
+      ? empProg.map(e => `
+        <tr>
+          <td><strong>${TaskFlow.esc(e.full_name)}</strong></td>
+          <td>${e.total_tasks}</td>
+          <td>${e.in_progress_tasks}</td>
+          <td>${e.completed_tasks}</td>
+          <td style="min-width:150px;"><div style="display:flex;align-items:center;gap:8px;"><div class="progress-track"><div class="progress-fill" style="width:${e.completion_percent}%"></div></div><span style="font-size:12px;">${e.completion_percent}%</span></div></td>
+        </tr>`).join("")
+      : `<tr><td colspan="5" style="text-align:center;color:#64748b;">No tasks assigned to employees yet.</td></tr>`;
+
+    const st = data.charts.task_status;
+    if (pmStatusChartObj) pmStatusChartObj.destroy();
+    pmStatusChartObj = new Chart(document.getElementById("pmStatusChart"), {
+      type: "doughnut",
+      data: {
+        labels: ["To Do", "In Progress", "In Review", "Done"],
+        datasets: [{ data: [st.todo, st.in_progress, st.in_review, st.done], backgroundColor: ["#94a3b8", "#0ea5e9", "#f59e0b", "#10b981"] }]
+      },
+      options: { responsive: true, plugins: { legend: { position: "bottom" } } }
+    });
+
+    const pr = data.charts.task_priority;
+    if (pmPriorityChartObj) pmPriorityChartObj.destroy();
+    pmPriorityChartObj = new Chart(document.getElementById("pmPriorityChart"), {
+      type: "bar",
+      data: {
+        labels: ["Low", "Medium", "High", "Urgent"],
+        datasets: [{ label: "Tasks", data: [pr.low, pr.medium, pr.high, pr.urgent], backgroundColor: ["#94a3b8", "#f59e0b", "#f97316", "#ef4444"], borderRadius: 6 }]
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+    });
+
+    const projects = await TaskFlow.api("/projects");
+    document.getElementById("pmProjectsBody").innerHTML = projects.length
+      ? projects.map(p => `
+        <tr>
+          <td><strong>${TaskFlow.esc(p.name)}</strong></td>
+          <td><span class="badge badge-${p.status}">${p.status.replace("_", " ")}</span></td>
+          <td>${p.completed_task_count}/${p.task_count}</td>
+          <td style="min-width:140px;"><div class="progress-track"><div class="progress-fill" style="width:${p.progress_percent}%"></div></div></td>
+          <td><a href="/projects/${p.id}" class="btn btn-sm btn-secondary">Open Board</a></td>
+        </tr>`).join("")
+      : `<tr><td colspan="5" style="text-align:center;color:#64748b;">No projects assigned to you yet.</td></tr>`;
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", refreshManagerDashboard);
+window.addEventListener("taskflow:realtime", refreshManagerDashboard);
+</script>
+{% endblock %}

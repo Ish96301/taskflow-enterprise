@@ -1,0 +1,116 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">My Employee Workspace</h1>
+    <p class="page-subtitle">Your assigned projects, personal tasks, and real-time updates</p>
+  </div>
+  <div style="display:flex;gap:10px;">
+    <a href="/tasks" class="btn btn-secondary">All My Tasks</a>
+    <a href="/ai-assistant" class="btn btn-ai">Ask AI Assistant</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="card"><div class="kpi-label">My Projects</div><div class="kpi-value" id="empProjects">-</div><div class="kpi-meta">Assigned to you</div></div>
+  <div class="card"><div class="kpi-label">My Tasks</div><div class="kpi-value" id="empTasks">-</div><div class="kpi-meta" id="empDoneTasks">Completed: -</div></div>
+  <div class="card"><div class="kpi-label">Completion Rate</div><div class="kpi-value" id="empRate">-%</div><div class="kpi-meta">Personal progress</div></div>
+  <div class="card"><div class="kpi-label">Overdue</div><div class="kpi-value" id="empOverdue" style="color:var(--danger);">-</div><div class="kpi-meta">Action needed</div></div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><span class="card-title">My Assigned Projects (Live)</span></div>
+    <div id="empProjectList" style="display:flex;flex-direction:column;gap:12px;"></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">My Task Status</span></div>
+    <canvas id="empStatusChart" height="200"></canvas>
+  </div>
+</div>
+
+<div class="card">
+  <div class="card-header"><span class="card-title">My Assigned Tasks</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Task</th><th>Project</th><th>Priority</th><th>Status</th></tr></thead>
+      <tbody id="empTasksBody"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let empStatusChartObj = null;
+
+async function refreshEmployeeDashboard() {
+  try {
+    const user = TaskFlow.getUser();
+    const data = await TaskFlow.api("/analytics/employee");
+    document.getElementById("empProjects").textContent = data.kpis.total_projects;
+    document.getElementById("empTasks").textContent = data.kpis.total_tasks;
+    document.getElementById("empDoneTasks").textContent = `Completed: ${data.kpis.completed_tasks}`;
+    document.getElementById("empRate").textContent = `${data.kpis.completion_rate}%`;
+    document.getElementById("empOverdue").textContent = data.kpis.overdue_tasks;
+
+    const st = data.charts.task_status;
+    if (empStatusChartObj) empStatusChartObj.destroy();
+    empStatusChartObj = new Chart(document.getElementById("empStatusChart"), {
+      type: "doughnut",
+      data: {
+        labels: ["To Do", "In Progress", "In Review", "Done"],
+        datasets: [{ data: [st.todo, st.in_progress, st.in_review, st.done], backgroundColor: ["#94a3b8", "#0ea5e9", "#f59e0b", "#10b981"] }]
+      },
+      options: { responsive: true, plugins: { legend: { position: "bottom" } } }
+    });
+
+    const projects = await TaskFlow.api("/projects");
+    document.getElementById("empProjectList").innerHTML = projects.length
+      ? projects.map(p => `
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <a href="/projects/${p.id}" style="font-weight:600;">${TaskFlow.esc(p.name)}</a>
+            <span style="font-size:12px;color:#64748b;">${p.progress_percent}%</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${p.progress_percent}%"></div></div>
+        </div>`).join("")
+      : `<div style="color:#64748b;">No projects assigned to you yet.</div>`;
+
+    const tasks = await TaskFlow.api(`/tasks?assignee_id=${encodeURIComponent(user.id)}`);
+    document.getElementById("empTasksBody").innerHTML = tasks.length
+      ? tasks.map(t => `
+        <tr>
+          <td><strong>${TaskFlow.esc(t.title)}</strong> ${t.is_overdue ? '<span class="badge badge-urgent">Overdue</span>' : ''}</td>
+          <td>${TaskFlow.esc(t.project_name || "-")}</td>
+          <td><span class="badge badge-${t.priority}">${t.priority}</span></td>
+          <td>
+            <select onchange="updateEmpTask('${t.id}', this.value)" class="form-control" style="padding:4px 8px;width:auto;">
+              <option value="todo" ${t.status==='todo'?'selected':''}>To Do</option>
+              <option value="in_progress" ${t.status==='in_progress'?'selected':''}>In Progress</option>
+              <option value="in_review" ${t.status==='in_review'?'selected':''}>In Review</option>
+              <option value="done" ${t.status==='done'?'selected':''}>Done</option>
+            </select>
+          </td>
+        </tr>`).join("")
+      : `<tr><td colspan="4" style="text-align:center;color:#64748b;">No tasks assigned to you yet.</td></tr>`;
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+async function updateEmpTask(id, status) {
+  try {
+    await TaskFlow.api(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+    TaskFlow.toast("Task status updated", "success");
+    await refreshEmployeeDashboard();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+    await refreshEmployeeDashboard();
+  }
+}
+
+document.addEventListener("DOMContentLoaded", refreshEmployeeDashboard);
+window.addEventListener("taskflow:realtime", refreshEmployeeDashboard);
+</script>
+{% endblock %}

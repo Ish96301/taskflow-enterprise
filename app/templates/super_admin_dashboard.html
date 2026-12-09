@@ -1,0 +1,160 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Super Admin Command Center</h1>
+    <p class="page-subtitle">Organization-wide governance, user provisioning, and project oversight</p>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <button class="btn btn-secondary" onclick="runBackup()">Backup Database</button>
+    <a href="/employees" class="btn btn-secondary">Manage Users</a>
+    <a href="/departments" class="btn btn-secondary">Departments</a>
+    <a href="/projects" class="btn btn-primary">+ Assign Project</a>
+  </div>
+</div>
+
+<div class="kpi-grid">
+  <div class="card"><div class="kpi-label">Total Projects</div><div class="kpi-value" id="kpiProjects">-</div><div class="kpi-meta" id="kpiAssignedProjects">Assigned: -</div></div>
+  <div class="card"><div class="kpi-label">Projects In Progress</div><div class="kpi-value" id="kpiActiveProjects">-</div><div class="kpi-meta" id="kpiCompletedProjects">Completed: -</div></div>
+  <div class="card"><div class="kpi-label">Overall Completion</div><div class="kpi-value" id="kpiRate">-%</div><div class="kpi-meta" id="kpiOverdue">Overdue Tasks: -</div></div>
+  <div class="card"><div class="kpi-label">Employees &amp; Depts</div><div class="kpi-value" id="saTotalUsers">-</div><div class="kpi-meta" id="saDeptsMeta">Depts: -</div></div>
+</div>
+
+<div class="card" style="margin-bottom:22px;">
+  <div class="card-header"><span class="card-title">Employee Task Progress (Organization-Wide)</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Employee</th><th>Total Tasks</th><th>In Progress</th><th>Completed</th><th>Progress</th></tr></thead>
+      <tbody id="saEmpProgressBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><span class="card-title">Task Status Across Company</span></div>
+    <canvas id="saStatusChart" height="200"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Department Workload</span></div>
+    <canvas id="saDeptChart" height="200"></canvas>
+  </div>
+</div>
+
+<div class="card" style="margin-bottom:22px;">
+  <div class="card-header"><span class="card-title">Employee Task Progress (Organization-Wide)</span></div>
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead><tr><th>Employee</th><th>Total Tasks</th><th>In Progress</th><th>Completed</th><th>Progress</th></tr></thead>
+      <tbody id="saEmpProgressBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">All Projects &amp; Assignments</span>
+      <a href="/projects" class="btn btn-sm btn-secondary">Manage All</a>
+    </div>
+    <div id="saProjectList" style="display:flex;flex-direction:column;gap:12px;"></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">System Audit &amp; Activity</span></div>
+    <div id="saActivityFeed" style="display:flex;flex-direction:column;gap:10px;max-height:300px;overflow-y:auto;"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let saStatusChartObj = null;
+let saDeptChartObj = null;
+
+async function runBackup() {
+  try {
+    const res = await TaskFlow.api("/analytics/backup", { method: "POST" });
+    TaskFlow.toast(`Backup saved: ${res.filename}`, "success");
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+async function refreshSuperAdminDashboard() {
+  try {
+    const data = await TaskFlow.api("/analytics/super-admin");
+    document.getElementById("saTotalUsers").textContent = data.org_summary.total_users ?? 0;
+    document.getElementById("saDeptsMeta").textContent = `Active: ${data.org_summary.active_users ?? 0} | Depts: ${data.org_summary.total_departments ?? 0}`;
+    document.getElementById("kpiProjects").textContent = data.kpis.total_projects;
+    document.getElementById("kpiAssignedProjects").textContent = `Assigned to Managers: ${data.kpis.assigned_projects}`;
+    document.getElementById("kpiActiveProjects").textContent = data.kpis.active_projects;
+    document.getElementById("kpiCompletedProjects").textContent = `Completed: ${data.kpis.completed_projects}`;
+    document.getElementById("kpiRate").textContent = `${data.kpis.completion_rate}%`;
+    document.getElementById("kpiOverdue").textContent = `Overdue Tasks: ${data.kpis.overdue_tasks}`;
+
+    const empProg = data.employee_progress || [];
+    document.getElementById("saEmpProgressBody").innerHTML = empProg.length
+      ? empProg.map(e => `
+        <tr>
+          <td><strong>${TaskFlow.esc(e.full_name)}</strong></td>
+          <td>${e.total_tasks}</td>
+          <td>${e.in_progress_tasks}</td>
+          <td>${e.completed_tasks}</td>
+          <td style="min-width:150px;"><div style="display:flex;align-items:center;gap:8px;"><div class="progress-track"><div class="progress-fill" style="width:${e.completion_percent}%"></div></div><span style="font-size:12px;">${e.completion_percent}%</span></div></td>
+        </tr>`).join("")
+      : `<tr><td colspan="5" style="text-align:center;color:#64748b;">No employee tasks recorded yet.</td></tr>`;
+
+    const st = data.charts.task_status;
+    if (saStatusChartObj) saStatusChartObj.destroy();
+    saStatusChartObj = new Chart(document.getElementById("saStatusChart"), {
+      type: "doughnut",
+      data: {
+        labels: ["To Do", "In Progress", "In Review", "Done"],
+        datasets: [{ data: [st.todo, st.in_progress, st.in_review, st.done], backgroundColor: ["#94a3b8", "#0ea5e9", "#f59e0b", "#10b981"] }]
+      },
+      options: { responsive: true, plugins: { legend: { position: "bottom" } } }
+    });
+
+    const dw = data.charts.department_workload || [];
+    if (saDeptChartObj) saDeptChartObj.destroy();
+    saDeptChartObj = new Chart(document.getElementById("saDeptChart"), {
+      type: "bar",
+      data: {
+        labels: dw.map(d => d.department),
+        datasets: [
+          { label: "Total Tasks", data: dw.map(d => d.total_tasks), backgroundColor: "#4f46e5", borderRadius: 6 },
+          { label: "Completed", data: dw.map(d => d.completed_tasks), backgroundColor: "#10b981", borderRadius: 6 }
+        ]
+      },
+      options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+    });
+
+    const projects = await TaskFlow.api("/projects");
+    document.getElementById("saProjectList").innerHTML = projects.length
+      ? projects.slice(0, 6).map(p => `
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <a href="/projects/${p.id}" style="font-weight:600;">${TaskFlow.esc(p.name)}</a>
+            <span style="font-size:12px;color:#64748b;">Mgr: ${TaskFlow.esc(p.manager_name || "Unassigned")} (${p.progress_percent}%)</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${p.progress_percent}%"></div></div>
+        </div>`).join("")
+      : `<div style="color:#64748b;">No projects created yet.</div>`;
+
+    const logs = await TaskFlow.api("/activity-logs?limit=12");
+    document.getElementById("saActivityFeed").innerHTML = logs.length
+      ? logs.map(l => `
+        <div style="padding-bottom:8px;border-bottom:1px solid #f1f5f9;">
+          <div style="font-size:13px;"><strong>${TaskFlow.esc(l.actor_name)}</strong> — ${TaskFlow.esc(l.details)}</div>
+          <div style="font-size:11px;color:#94a3b8;">${new Date(l.created_at).toLocaleString()}</div>
+        </div>`).join("")
+      : `<div style="color:#64748b;">No recent activity.</div>`;
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", refreshSuperAdminDashboard);
+window.addEventListener("taskflow:realtime", refreshSuperAdminDashboard);
+</script>
+{% endblock %}

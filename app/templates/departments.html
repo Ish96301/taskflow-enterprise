@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Departments</h1>
+    <p class="page-subtitle">Organizational units and department leadership</p>
+  </div>
+  <button class="btn btn-primary" onclick="document.getElementById('deptModal').classList.add('open')" data-roles="super_admin">+ New Department</button>
+</div>
+
+<div class="grid-3" id="deptGrid"></div>
+
+<div class="modal-backdrop" id="deptModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2 style="font-size:17px;font-weight:700;">Create Department</h2>
+      <button class="modal-close" onclick="document.getElementById('deptModal').classList.remove('open')">&times;</button>
+    </div>
+    <form id="deptForm">
+      <div class="form-group"><label class="form-label">Department Name</label><input type="text" id="deptName" class="form-control" required></div>
+      <div class="form-group"><label class="form-label">Description</label><textarea id="deptDesc" class="form-control" rows="3"></textarea></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Create Department</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+async function loadDepartments() {
+  const depts = await TaskFlow.api("/departments");
+  document.getElementById("deptGrid").innerHTML = depts.map(d => `
+    <div class="card">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px;">
+        <h3 style="font-size:16px;font-weight:700;">${TaskFlow.esc(d.name)}</h3>
+        <span class="badge badge-active">${d.member_count} Members</span>
+      </div>
+      <p style="font-size:13px;color:#475569;margin-bottom:12px;">${TaskFlow.esc(d.description || "No description.")}</p>
+      <div style="font-size:12px;color:#64748b;">Head: ${TaskFlow.esc(d.head_name || "Unassigned")}</div>
+    </div>`).join("");
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  await loadDepartments();
+  document.getElementById("deptForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await TaskFlow.api("/departments", {
+        method: "POST",
+        body: JSON.stringify({
+          name: document.getElementById("deptName").value,
+          description: document.getElementById("deptDesc").value
+        })
+      });
+      TaskFlow.toast("Department created!", "success");
+      document.getElementById("deptModal").classList.remove("open");
+      document.getElementById("deptForm").reset();
+      await loadDepartments();
+    } catch (err) {
+      TaskFlow.toast(err.message, "error");
+    }
+  });
+});
+</script>
+{% endblock %}

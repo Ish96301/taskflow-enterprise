@@ -1,0 +1,134 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Tasks &amp; Kanban</h1>
+    <p class="page-subtitle">Track deliverables, priorities, and collaborate with comments</p>
+  </div>
+  <div style="display:flex;gap:10px;">
+    <select id="statusFilter" class="form-control" style="width:auto;" onchange="loadTasks()">
+      <option value="">All Statuses</option>
+      <option value="todo">To Do</option>
+      <option value="in_progress">In Progress</option>
+      <option value="in_review">In Review</option>
+      <option value="done">Done</option>
+    </select>
+    <a href="/ai-assistant" class="btn btn-ai">AI Task Generator</a>
+  </div>
+</div>
+
+<div class="card">
+  <div class="table-wrap">
+    <table class="data-table">
+      <thead>
+        <tr>
+          <th>Task</th>
+          <th>Project</th>
+          <th>Assignee</th>
+          <th>Priority</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+      </thead>
+      <tbody id="tasksTableBody"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- Task Detail & Comments Modal -->
+<div class="modal-backdrop" id="taskDetailModal">
+  <div class="modal-box" style="max-width:620px;">
+    <div class="modal-header">
+      <h2 id="tdTitle" style="font-size:17px;font-weight:700;">Task Details</h2>
+      <button class="modal-close" onclick="document.getElementById('taskDetailModal').classList.remove('open')">&times;</button>
+    </div>
+    <p id="tdDesc" style="color:#475569;margin-bottom:14px;"></p>
+    <div style="font-weight:700;font-size:12px;margin-bottom:6px;">Subtasks</div>
+    <div id="tdSubtasks" style="margin-bottom:16px;"></div>
+
+    <div style="border-top:1px solid #e2e8f0;padding-top:14px;">
+      <div style="font-weight:700;font-size:13px;margin-bottom:8px;">Comments</div>
+      <div id="tdComments" style="max-height:180px;overflow-y:auto;margin-bottom:10px;display:flex;flex-direction:column;gap:8px;"></div>
+      <div style="display:flex;gap:8px;">
+        <input type="text" id="tdNewComment" class="form-control" placeholder="Write a comment...">
+        <button class="btn btn-primary btn-sm" onclick="postComment()">Post</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let activeTaskId = null;
+
+async function loadTasks() {
+  const st = document.getElementById("statusFilter").value;
+  const tasks = await TaskFlow.api(`/tasks${st ? `?status=${st}` : ""}`);
+  const tbody = document.getElementById("tasksTableBody");
+  tbody.innerHTML = tasks.length ? tasks.map(t => `
+    <tr>
+      <td>
+        <div style="font-weight:600;">${TaskFlow.esc(t.title)}</div>
+        ${t.is_overdue ? '<span class="badge badge-urgent">Overdue</span>' : ''}
+      </td>
+      <td>${TaskFlow.esc(t.project_name || "-")}</td>
+      <td>${TaskFlow.esc(t.assignee_name || "Unassigned")}</td>
+      <td><span class="badge badge-${t.priority}">${t.priority}</span></td>
+      <td>
+        <select onchange="updateTaskStatus('${t.id}', this.value)" class="form-control" style="padding:4px 8px;width:auto;">
+          <option value="todo" ${t.status==='todo'?'selected':''}>To Do</option>
+          <option value="in_progress" ${t.status==='in_progress'?'selected':''}>In Progress</option>
+          <option value="in_review" ${t.status==='in_review'?'selected':''}>In Review</option>
+          <option value="done" ${t.status==='done'?'selected':''}>Done</option>
+        </select>
+      </td>
+      <td><button class="btn btn-sm btn-secondary" onclick="openTaskDetail('${t.id}')">Details</button></td>
+    </tr>`).join("") : `<tr><td colspan="6" style="text-align:center;color:#64748b;">No tasks found.</td></tr>`;
+}
+
+async function updateTaskStatus(id, status) {
+  try {
+    await TaskFlow.api(`/tasks/${id}`, { method: "PATCH", body: JSON.stringify({ status }) });
+    TaskFlow.toast("Status updated", "success");
+    await loadTasks();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+    await loadTasks();
+  }
+}
+
+async function openTaskDetail(id) {
+  activeTaskId = id;
+  const t = await TaskFlow.api(`/tasks/${id}`);
+  document.getElementById("tdTitle").textContent = t.title;
+  document.getElementById("tdDesc").textContent = t.description || "No description.";
+  document.getElementById("tdSubtasks").innerHTML = (t.subtasks || []).length
+    ? t.subtasks.map(s => `<div>&#9745; ${TaskFlow.esc(s.title)}</div>`).join("")
+    : `<div style="color:#64748b;font-size:12px;">No subtasks.</div>`;
+  await loadComments();
+  document.getElementById("taskDetailModal").classList.add("open");
+}
+
+async function loadComments() {
+  const comments = await TaskFlow.api(`/tasks/${activeTaskId}/comments`);
+  document.getElementById("tdComments").innerHTML = comments.length
+    ? comments.map(c => `<div style="background:#f8fafc;padding:8px 10px;border-radius:8px;font-size:12px;"><strong>${TaskFlow.esc(c.author_name)}</strong>: ${TaskFlow.esc(c.content)}</div>`).join("")
+    : `<div style="color:#64748b;font-size:12px;">No comments yet.</div>`;
+}
+
+async function postComment() {
+  const input = document.getElementById("tdNewComment");
+  if (!input.value.trim()) return;
+  try {
+    await TaskFlow.api(`/tasks/${activeTaskId}/comments`, { method: "POST", body: JSON.stringify({ content: input.value.trim() }) });
+    input.value = "";
+    await loadComments();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", loadTasks);
+</script>
+{% endblock %}

@@ -1,0 +1,123 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Executive Workspace</h1>
+    <p class="page-subtitle" id="dashSubtitle">Role-aware project &amp; task performance overview</p>
+  </div>
+  <div style="display:flex;gap:10px;">
+    <a href="/ai-assistant" class="btn btn-ai">Ask TaskFlow AI</a>
+    <a href="/projects" class="btn btn-primary" data-roles="super_admin,project_manager">+ New Project</a>
+  </div>
+</div>
+
+<div class="kpi-grid" id="kpiGrid">
+  <div class="card"><div class="kpi-label">Total Projects</div><div class="kpi-value" id="kpiProjects">-</div><div class="kpi-meta" id="kpiActiveProjects">Active: -</div></div>
+  <div class="card"><div class="kpi-label">Total Tasks</div><div class="kpi-value" id="kpiTasks">-</div><div class="kpi-meta" id="kpiDoneTasks">Completed: -</div></div>
+  <div class="card"><div class="kpi-label">Completion Rate</div><div class="kpi-value" id="kpiRate">-%</div><div class="kpi-meta">Across accessible scope</div></div>
+  <div class="card"><div class="kpi-label">Overdue Tasks</div><div class="kpi-value" id="kpiOverdue" style="color:var(--danger);">-</div><div class="kpi-meta">Requires attention</div></div>
+</div>
+
+<div class="card" id="superAdminCard" style="display:none;margin-bottom:22px;">
+  <div class="card-header">
+    <span class="card-title">Super Admin Organization Overview</span>
+    <span class="badge badge-active">System Healthy</span>
+  </div>
+  <div class="kpi-grid" style="margin-bottom:0;">
+    <div><div class="kpi-label">Total Employees</div><div class="kpi-value" id="saTotalUsers">-</div></div>
+    <div><div class="kpi-label">Active Accounts</div><div class="kpi-value" id="saActiveUsers">-</div></div>
+    <div><div class="kpi-label">Departments</div><div class="kpi-value" id="saDepts">-</div></div>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><span class="card-title">Task Status Distribution</span></div>
+    <canvas id="statusChart" height="210"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Task Priority Breakdown</span></div>
+    <canvas id="priorityChart" height="210"></canvas>
+  </div>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">Project Progress</span>
+      <a href="/projects" class="btn btn-sm btn-secondary">View All</a>
+    </div>
+    <div id="projectProgressList" style="display:flex;flex-direction:column;gap:14px;"></div>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Recent Activity</span></div>
+    <div id="activityFeed" style="display:flex;flex-direction:column;gap:10px;max-height:300px;overflow-y:auto;"></div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const data = await TaskFlow.api("/analytics/dashboard");
+    document.getElementById("kpiProjects").textContent = data.kpis.total_projects;
+    document.getElementById("kpiActiveProjects").textContent = `Active: ${data.kpis.active_projects}`;
+    document.getElementById("kpiTasks").textContent = data.kpis.total_tasks;
+    document.getElementById("kpiDoneTasks").textContent = `Completed: ${data.kpis.completed_tasks}`;
+    document.getElementById("kpiRate").textContent = `${data.kpis.completion_rate}%`;
+    document.getElementById("kpiOverdue").textContent = data.kpis.overdue_tasks;
+
+    if (data.role === "super_admin" && data.org_summary) {
+      document.getElementById("superAdminCard").style.display = "block";
+      document.getElementById("saTotalUsers").textContent = data.org_summary.total_users;
+      document.getElementById("saActiveUsers").textContent = data.org_summary.active_users;
+      document.getElementById("saDepts").textContent = data.org_summary.total_departments;
+    }
+
+    const st = data.charts.task_status;
+    new Chart(document.getElementById("statusChart"), {
+      type: "doughnut",
+      data: {
+        labels: ["To Do", "In Progress", "In Review", "Done"],
+        datasets: [{ data: [st.todo, st.in_progress, st.in_review, st.done], backgroundColor: ["#94a3b8", "#0ea5e9", "#f59e0b", "#10b981"] }]
+      },
+      options: { responsive: true, plugins: { legend: { position: "bottom" } } }
+    });
+
+    const pr = data.charts.task_priority;
+    new Chart(document.getElementById("priorityChart"), {
+      type: "bar",
+      data: {
+        labels: ["Low", "Medium", "High", "Urgent"],
+        datasets: [{ label: "Tasks", data: [pr.low, pr.medium, pr.high, pr.urgent], backgroundColor: ["#94a3b8", "#f59e0b", "#f97316", "#ef4444"], borderRadius: 6 }]
+      },
+      options: { responsive: true, plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+    });
+
+    const pList = document.getElementById("projectProgressList");
+    pList.innerHTML = data.charts.project_progress.length
+      ? data.charts.project_progress.map(p => `
+        <div>
+          <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
+            <a href="/projects/${p.id}" style="font-weight:600;">${TaskFlow.esc(p.name)}</a>
+            <span style="font-size:12px;color:#64748b;">${p.completed_tasks}/${p.total_tasks} (${p.progress_percent}%)</span>
+          </div>
+          <div class="progress-track"><div class="progress-fill" style="width:${p.progress_percent}%"></div></div>
+        </div>`).join("")
+      : `<div style="color:#64748b;">No projects found in your scope.</div>`;
+
+    const logs = await TaskFlow.api("/activity-logs?limit=10");
+    document.getElementById("activityFeed").innerHTML = logs.length
+      ? logs.map(l => `
+        <div style="padding-bottom:8px;border-bottom:1px solid #f1f5f9;">
+          <div style="font-size:13px;"><strong>${TaskFlow.esc(l.actor_name)}</strong> — ${TaskFlow.esc(l.details)}</div>
+          <div style="font-size:11px;color:#94a3b8;">${new Date(l.created_at).toLocaleString()}</div>
+        </div>`).join("")
+      : `<div style="color:#64748b;">No recent activity.</div>`;
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+});
+</script>
+{% endblock %}

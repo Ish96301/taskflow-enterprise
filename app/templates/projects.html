@@ -1,0 +1,269 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Projects</h1>
+    <p class="page-subtitle">Assign projects to managers and employees with real-time dashboard sync</p>
+  </div>
+  <div style="display:flex;gap:10px;" data-roles="super_admin,project_manager">
+    <button class="btn btn-ai" onclick="openPlannerModal()">AI Project Planner</button>
+    <button class="btn btn-primary" onclick="openCreateProjectModal()">+ New / Assign Project</button>
+  </div>
+</div>
+
+<div class="grid-3" id="projectsGrid"></div>
+
+<!-- Create / Assign Project Modal -->
+<div class="modal-backdrop" id="projectModal">
+  <div class="modal-box" style="max-width:620px;">
+    <div class="modal-header">
+      <h2 id="projModalTitle" style="font-size:17px;font-weight:700;">Create &amp; Assign Project</h2>
+      <button class="modal-close" onclick="closeModal('projectModal')">&times;</button>
+    </div>
+    <form id="projectForm">
+      <input type="hidden" id="editProjId">
+      <div class="form-group"><label class="form-label">Project Name</label><input type="text" id="projName" class="form-control" required></div>
+      <div class="form-group"><label class="form-label">Description</label><textarea id="projDesc" class="form-control" rows="2"></textarea></div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div class="form-group"><label class="form-label">Department</label><select id="projDept" class="form-control"></select></div>
+        <div class="form-group"><label class="form-label">Status</label>
+          <select id="projStatus" class="form-control">
+            <option value="planning">Planning</option>
+            <option value="active" selected>Active</option>
+            <option value="on_hold">On Hold</option>
+            <option value="completed">Completed</option>
+          </select>
+        </div>
+      </div>
+      <div class="form-group" id="projManagerGroup">
+        <label class="form-label">Assign Project Manager</label>
+        <select id="projManager" class="form-control"></select>
+      </div>
+      <div class="form-group" id="projMembersGroup">
+        <label class="form-label">Assign Team Members (Employees)</label>
+        <div id="projMembersBox" style="max-height:140px;overflow-y:auto;border:1px solid #e2e8f0;border-radius:8px;padding:10px;display:grid;grid-template-columns:1fr 1fr;gap:6px;"></div>
+      </div>
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Save &amp; Assign Project</button>
+    </form>
+  </div>
+</div>
+
+<!-- AI Project Planner Modal -->
+<div class="modal-backdrop" id="plannerModal">
+  <div class="modal-box" style="max-width:680px;">
+    <div class="modal-header">
+      <h2 style="font-size:17px;font-weight:700;">AI Project Planner (Review &amp; Approve)</h2>
+      <button class="modal-close" onclick="closeModal('plannerModal')">&times;</button>
+    </div>
+    <div class="form-group"><label class="form-label">Project Name</label><input type="text" id="aiProjName" class="form-control" placeholder="e.g., SOC 2 Compliance Readiness"></div>
+    <div class="form-group"><label class="form-label">Project Goal &amp; Scope</label><textarea id="aiProjGoal" class="form-control" rows="3" placeholder="Describe objectives, deliverables, and constraints..."></textarea></div>
+    <div class="form-group"><label class="form-label">Duration (Weeks)</label><input type="number" id="aiProjWeeks" class="form-control" value="6" min="1" max="52"></div>
+    <button class="btn btn-ai" onclick="runAIPlanner()" id="aiPlanBtn">Generate Plan with AI</button>
+
+    <div id="aiPlanPreview" style="display:none;margin-top:18px;border-top:1px solid #e2e8f0;padding-top:16px;">
+      <div style="font-weight:700;margin-bottom:6px;">Proposed Plan Preview</div>
+      <p id="aiPlanSummary" style="font-size:13px;color:#475569;margin-bottom:12px;"></p>
+      <div style="font-weight:600;font-size:12px;margin-bottom:6px;">Milestones</div>
+      <ul id="aiPlanMilestones" style="padding-left:18px;font-size:13px;margin-bottom:12px;"></ul>
+      <div style="font-weight:600;font-size:12px;margin-bottom:6px;">Suggested Tasks</div>
+      <ul id="aiPlanTasks" style="padding-left:18px;font-size:13px;margin-bottom:14px;"></ul>
+      <button class="btn btn-primary" onclick="approveAndSavePlan()">Approve &amp; Create Project + Tasks</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let generatedPlan = null;
+let allProjects = [];
+let allUsers = [];
+
+function openModal(id) { document.getElementById(id).classList.add("open"); }
+function closeModal(id) { document.getElementById(id).classList.remove("open"); }
+function openPlannerModal() { openModal("plannerModal"); }
+
+function openCreateProjectModal() {
+  document.getElementById("editProjId").value = "";
+  document.getElementById("projModalTitle").textContent = "Create & Assign Project";
+  document.getElementById("projectForm").reset();
+  document.querySelectorAll("#projMembersBox input[type=checkbox]").forEach(cb => cb.checked = false);
+  openModal("projectModal");
+}
+
+function openAssignProjectModal(projectId) {
+  const p = allProjects.find(x => x.id === projectId);
+  if (!p) return;
+  document.getElementById("editProjId").value = p.id;
+  document.getElementById("projModalTitle").textContent = "Edit & Assign Project";
+  document.getElementById("projName").value = p.name;
+  document.getElementById("projDesc").value = p.description || "";
+  document.getElementById("projDept").value = p.department_id || "";
+  document.getElementById("projStatus").value = p.status;
+  document.getElementById("projManager").value = p.manager_id || "";
+  const memberSet = new Set(p.member_ids || []);
+  document.querySelectorAll("#projMembersBox input[type=checkbox]").forEach(cb => {
+    cb.checked = memberSet.has(cb.value);
+  });
+  openModal("projectModal");
+}
+
+async function loadProjects() {
+  allProjects = await TaskFlow.api("/projects");
+  const user = TaskFlow.getUser();
+  const canManage = user && (user.role === "super_admin" || user.role === "project_manager");
+  const grid = document.getElementById("projectsGrid");
+  grid.innerHTML = allProjects.length ? allProjects.map(p => `
+    <div class="card" style="display:flex;flex-direction:column;justify-content:space-between;">
+      <div>
+        <div style="display:flex;justify-content:space-between;align-items:start;gap:8px;margin-bottom:8px;">
+          <a href="/projects/${p.id}" style="font-size:16px;font-weight:700;">${TaskFlow.esc(p.name)}</a>
+          <span class="badge badge-${p.status}">${p.status.replace("_", " ")}</span>
+        </div>
+        <p style="font-size:13px;color:#475569;margin-bottom:14px;">${TaskFlow.esc(p.description || "No description provided.")}</p>
+      </div>
+      <div>
+        <div style="display:flex;justify-content:space-between;font-size:12px;color:#64748b;margin-bottom:4px;">
+          <span>${p.completed_task_count}/${p.task_count} Tasks</span>
+          <span>${p.progress_percent}%</span>
+        </div>
+        <div class="progress-track" style="margin-bottom:12px;"><div class="progress-fill" style="width:${p.progress_percent}%"></div></div>
+        <div style="display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#64748b;gap:6px;">
+          <span>Mgr: ${TaskFlow.esc(p.manager_name || "Unassigned")}</span>
+          <div style="display:flex;gap:6px;">
+            ${canManage ? `<button class="btn btn-sm btn-secondary" onclick="openAssignProjectModal('${p.id}')">Assign</button>` : ""}
+            <a href="/projects/${p.id}" class="btn btn-sm btn-primary">Open</a>
+          </div>
+        </div>
+      </div>
+    </div>`).join("") : `<div class="card">No projects assigned to you yet.</div>`;
+}
+
+async function runAIPlanner() {
+  const btn = document.getElementById("aiPlanBtn");
+  btn.disabled = true; btn.textContent = "Generating...";
+  try {
+    generatedPlan = await TaskFlow.api("/ai/project-planner", {
+      method: "POST",
+      body: JSON.stringify({
+        project_name: document.getElementById("aiProjName").value,
+        goal: document.getElementById("aiProjGoal").value,
+        duration_weeks: parseInt(document.getElementById("aiProjWeeks").value || "6", 10)
+      })
+    });
+    document.getElementById("aiPlanSummary").textContent = generatedPlan.summary;
+    document.getElementById("aiPlanMilestones").innerHTML = generatedPlan.milestones
+      .map(m => `<li><strong>Week ${m.target_week}: ${TaskFlow.esc(m.title)}</strong> — ${TaskFlow.esc(m.description)}</li>`).join("");
+    document.getElementById("aiPlanTasks").innerHTML = generatedPlan.task_structures
+      .map(t => `<li><strong>[${t.priority.toUpperCase()}] ${TaskFlow.esc(t.title)}</strong> (${t.estimated_days}d)</li>`).join("");
+    document.getElementById("aiPlanPreview").style.display = "block";
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Generate Plan with AI";
+  }
+}
+
+async function approveAndSavePlan() {
+  if (!generatedPlan) return;
+  try {
+    const proj = await TaskFlow.api("/projects", {
+      method: "POST",
+      body: JSON.stringify({
+        name: generatedPlan.project_name,
+        description: generatedPlan.summary,
+        status: "active",
+        milestones: generatedPlan.milestones.map(m => ({ title: m.title, description: m.description, completed: false }))
+      })
+    });
+    for (const t of generatedPlan.task_structures) {
+      await TaskFlow.api("/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          title: t.title,
+          description: t.description,
+          project_id: proj.id,
+          priority: t.priority || "medium",
+          status: "todo"
+        })
+      });
+    }
+    TaskFlow.toast("AI Project Plan approved and saved!", "success");
+    closeModal("plannerModal");
+    await loadProjects();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const [depts, users] = await Promise.all([
+      TaskFlow.api("/departments"),
+      TaskFlow.api("/users")
+    ]);
+    allUsers = users;
+
+    document.getElementById("projDept").innerHTML = `<option value="">None</option>` +
+      depts.map(d => `<option value="${d.id}">${TaskFlow.esc(d.name)}</option>`).join("");
+
+    const currentUser = TaskFlow.getUser();
+    const isSuperAdmin = currentUser && currentUser.role === "super_admin";
+
+    const managers = users.filter(u => u.role === "project_manager");
+    document.getElementById("projManager").innerHTML = managers.map(m =>
+      `<option value="${m.id}">${TaskFlow.esc(m.full_name)}</option>`
+    ).join("");
+
+    if (isSuperAdmin) {
+      document.getElementById("projMembersGroup").style.display = "none";
+    } else {
+      document.getElementById("projManagerGroup").style.display = "none";
+      const employees = users.filter(u => u.role === "employee");
+      document.getElementById("projMembersBox").innerHTML = employees.map(u => `
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;cursor:pointer;">
+          <input type="checkbox" value="${u.id}">
+          <span>${TaskFlow.esc(u.full_name)}</span>
+        </label>`).join("");
+    }
+
+    await loadProjects();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+
+  document.getElementById("projectForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const editId = document.getElementById("editProjId").value;
+    const currentUser = TaskFlow.getUser();
+    const isSuperAdmin = currentUser && currentUser.role === "super_admin";
+    const payload = {
+      name: document.getElementById("projName").value,
+      description: document.getElementById("projDesc").value,
+      department_id: document.getElementById("projDept").value || null,
+      status: document.getElementById("projStatus").value
+    };
+    if (isSuperAdmin) {
+      payload.manager_id = document.getElementById("projManager").value || null;
+    } else {
+      payload.member_ids = Array.from(document.querySelectorAll("#projMembersBox input[type=checkbox]:checked")).map(cb => cb.value);
+    }
+    try {
+      if (editId) {
+        await TaskFlow.api(`/projects/${editId}`, { method: "PATCH", body: JSON.stringify(payload) });
+        TaskFlow.toast("Project assignment updated!", "success");
+      } else {
+        await TaskFlow.api("/projects", { method: "POST", body: JSON.stringify(payload) });
+        TaskFlow.toast("Project created and assigned!", "success");
+      }
+      closeModal("projectModal");
+      await loadProjects();
+    } catch (err) {
+      TaskFlow.toast(err.message, "error");
+    }
+  });
+});
+
+window.addEventListener("taskflow:realtime", loadProjects);
+</script>
+{% endblock %}

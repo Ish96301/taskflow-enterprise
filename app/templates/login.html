@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Sign In | TaskFlow Enterprise</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/css/styles.css">
+  <style>
+    .corp-login-wrap {
+      min-height: 100vh;
+      display: grid;
+      grid-template-columns: 1.1fr 0.9fr;
+      background: #f8fafc;
+    }
+    .corp-brand-panel {
+      position: relative;
+      background: radial-gradient(circle at 20% 20%, #312e81 0%, #0f172a 65%, #020617 100%);
+      color: #f8fafc;
+      padding: 56px 64px;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      overflow: hidden;
+    }
+    .corp-brand-panel::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image: linear-gradient(rgba(255,255,255,0.04) 1px, transparent 1px),
+                        linear-gradient(90deg, rgba(255,255,255,0.04) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+    }
+    .corp-brand-content { position: relative; z-index: 1; max-width: 500px; }
+    .corp-headline {
+      font-size: 38px;
+      font-weight: 800;
+      line-height: 1.15;
+      letter-spacing: -0.03em;
+      margin: 28px 0 18px;
+      color: #ffffff;
+    }
+    .corp-desc { font-size: 15px; line-height: 1.65; color: #cbd5e1; margin-bottom: 32px; }
+    .corp-metrics {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 16px;
+      padding-top: 24px;
+      border-top: 1px solid rgba(255,255,255,0.12);
+    }
+    .corp-metric-val { font-size: 20px; font-weight: 700; color: #fff; }
+    .corp-metric-lbl { font-size: 12px; color: #94a3b8; margin-top: 2px; }
+    .corp-footer { position: relative; z-index: 1; font-size: 12px; color: #64748b; }
+
+    .corp-form-panel {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 40px 28px;
+      background: #ffffff;
+    }
+    .corp-form-card {
+      width: 100%;
+      max-width: 400px;
+    }
+    .corp-form-title { font-size: 26px; font-weight: 800; letter-spacing: -0.02em; color: #0f172a; }
+    .corp-form-sub { font-size: 14px; color: #64748b; margin-top: 6px; margin-bottom: 28px; }
+    .input-wrap { position: relative; }
+    .toggle-pw {
+      position: absolute;
+      right: 10px;
+      top: 50%;
+      transform: translateY(-50%);
+      background: none;
+      border: none;
+      color: #64748b;
+      font-size: 12px;
+      font-weight: 600;
+      cursor: pointer;
+      padding: 4px 6px;
+    }
+    .toggle-pw:hover { color: #0f172a; }
+    .corp-submit-btn {
+      width: 100%;
+      justify-content: center;
+      padding: 12px 16px;
+      font-size: 14px;
+      font-weight: 600;
+      border-radius: 10px;
+      margin-top: 6px;
+    }
+
+    @media (max-width: 960px) {
+      .corp-login-wrap { grid-template-columns: 1fr; }
+      .corp-brand-panel { padding: 36px 28px; }
+      .corp-headline { font-size: 28px; margin: 18px 0 12px; }
+      .corp-metrics { display: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="corp-login-wrap">
+    <section class="corp-brand-panel">
+      <div style="position:relative;z-index:1;display:flex;align-items:center;gap:12px;">
+        <div class="brand-logo" style="width:40px;height:40px;font-size:18px;">T</div>
+        <div>
+          <div style="font-size:19px;font-weight:800;letter-spacing:-0.02em;color:#fff;">TaskFlow</div>
+          <div style="font-size:12px;color:#94a3b8;">Enterprise Operations Platform</div>
+        </div>
+      </div>
+
+      <div class="corp-brand-content">
+        <h2 class="corp-headline">Align teams, track delivery, and scale execution.</h2>
+        <p class="corp-desc">
+          A unified workspace for enterprise project planning, real-time task tracking, and intelligent operational insights.
+        </p>
+        <div class="corp-metrics">
+          <div>
+            <div class="corp-metric-val">Real-Time</div>
+            <div class="corp-metric-lbl">Live Progress Sync</div>
+          </div>
+          <div>
+            <div class="corp-metric-val">JWT + RBAC</div>
+            <div class="corp-metric-lbl">Enterprise Security</div>
+          </div>
+          <div>
+            <div class="corp-metric-val">99.9%</div>
+            <div class="corp-metric-lbl">Workspace Uptime</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="corp-footer">&copy; 2026 TaskFlow Enterprise Systems. All rights reserved.</div>
+    </section>
+
+    <section class="corp-form-panel">
+      <div class="corp-form-card">
+        <h1 class="corp-form-title">Welcome back</h1>
+        <p class="corp-form-sub">Sign in with your corporate credentials to continue.</p>
+
+        <form id="loginForm" autocomplete="off">
+          <div class="form-group">
+            <label class="form-label" for="identifier">Email ID or Username</label>
+            <input
+              type="text"
+              id="identifier"
+              name="identifier"
+              class="form-control"
+              value=""
+              autocomplete="off"
+              placeholder="Enter your email or username"
+              required
+              autofocus
+            >
+          </div>
+
+          <div class="form-group">
+            <label class="form-label" for="password">Password</label>
+            <div class="input-wrap">
+              <input
+                type="password"
+                id="password"
+                name="password"
+                class="form-control"
+                value=""
+                autocomplete="new-password"
+                placeholder="Enter your password"
+                style="padding-right:60px;"
+                required
+              >
+              <button type="button" class="toggle-pw" id="togglePwBtn" onclick="togglePasswordVisibility()">Show</button>
+            </div>
+          </div>
+
+          <div id="loginError" style="color:#ef4444;font-size:13px;margin-bottom:12px;display:none;"></div>
+          <button type="submit" class="btn btn-primary corp-submit-btn" id="loginSubmitBtn">Sign In</button>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <script src="/static/js/app.js"></script>
+  <script>
+    function togglePasswordVisibility() {
+      const pw = document.getElementById("password");
+      const btn = document.getElementById("togglePwBtn");
+      if (pw.type === "password") {
+        pw.type = "text";
+        btn.textContent = "Hide";
+      } else {
+        pw.type = "password";
+        btn.textContent = "Show";
+      }
+    }
+
+    document.addEventListener("DOMContentLoaded", () => {
+      document.getElementById("identifier").value = "";
+      document.getElementById("password").value = "";
+    });
+
+    document.getElementById("loginForm").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById("loginError");
+      const btn = document.getElementById("loginSubmitBtn");
+      errEl.style.display = "none";
+      btn.disabled = true;
+      btn.textContent = "Signing in...";
+      try {
+        const res = await TaskFlow.api("/auth/login", {
+          method: "POST",
+          body: JSON.stringify({
+            identifier: document.getElementById("identifier").value.trim(),
+            password: document.getElementById("password").value
+          })
+        });
+        TaskFlow.setSession(res.access_token, res.user);
+        window.location.href = res.redirect_url || "/dashboard";
+      } catch (err) {
+        errEl.textContent = err.message;
+        errEl.style.display = "block";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Sign In";
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,55 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">Reports &amp; Analytics</h1>
+    <p class="page-subtitle">Department workload, project velocity, and exportable task reports</p>
+  </div>
+  <a href="/api/v1/analytics/export/tasks.csv" class="btn btn-primary">Export Tasks CSV</a>
+</div>
+
+<div class="grid-2">
+  <div class="card">
+    <div class="card-header"><span class="card-title">Department Workload</span></div>
+    <canvas id="deptChart" height="220"></canvas>
+  </div>
+  <div class="card">
+    <div class="card-header"><span class="card-title">Project Completion (%)</span></div>
+    <canvas id="projChart" height="220"></canvas>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const data = await TaskFlow.api("/analytics/dashboard");
+    const dw = data.charts.department_workload || [];
+    new Chart(document.getElementById("deptChart"), {
+      type: "bar",
+      data: {
+        labels: dw.length ? dw.map(d => d.department) : ["My Scope"],
+        datasets: [
+          { label: "Total Tasks", data: dw.length ? dw.map(d => d.total_tasks) : [data.kpis.total_tasks], backgroundColor: "#6366f1", borderRadius: 6 },
+          { label: "Completed", data: dw.length ? dw.map(d => d.completed_tasks) : [data.kpis.completed_tasks], backgroundColor: "#10b981", borderRadius: 6 }
+        ]
+      },
+      options: { responsive: true, scales: { y: { beginAtZero: true, ticks: { stepSize: 1 } } } }
+    });
+
+    const pp = data.charts.project_progress || [];
+    new Chart(document.getElementById("projChart"), {
+      type: "bar",
+      data: {
+        labels: pp.map(p => p.name),
+        datasets: [{ label: "Progress %", data: pp.map(p => p.progress_percent), backgroundColor: "#0ea5e9", borderRadius: 6 }]
+      },
+      options: { indexAxis: "y", responsive: true, scales: { x: { min: 0, max: 100 } } }
+    });
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+});
+</script>
+{% endblock %}

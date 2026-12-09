@@ -1,0 +1,191 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;" id="projTitle">Project Workspace</h1>
+    <p class="page-subtitle" id="projDesc">Loading project details...</p>
+  </div>
+  <div style="display:flex;gap:10px;flex-wrap:wrap;">
+    <button class="btn btn-ai" onclick="loadProjectInsights()">AI Project Insights</button>
+    <button class="btn btn-primary" onclick="openTaskModal()" data-roles="project_manager">+ Add &amp; Assign Task</button>
+  </div>
+</div>
+
+<div class="card" id="insightsPanel" style="display:none;margin-bottom:20px;border-left:4px solid #6366f1;">
+  <div class="card-header">
+    <span class="card-title">TaskFlow Intelligence — Project Insights</span>
+    <button class="btn btn-sm btn-secondary" onclick="document.getElementById('insightsPanel').style.display='none'">Hide</button>
+  </div>
+  <p id="insightsSummary" style="margin-bottom:10px;font-weight:500;"></p>
+  <div class="grid-2" style="margin-bottom:0;">
+    <div>
+      <div style="font-weight:700;font-size:12px;color:#b91c1c;margin-bottom:4px;">Potential Risks &amp; Overdue</div>
+      <ul id="insightsRisks" style="padding-left:18px;font-size:13px;"></ul>
+    </div>
+    <div>
+      <div style="font-weight:700;font-size:12px;color:#047857;margin-bottom:4px;">Productivity Recommendations</div>
+      <ul id="insightsRecs" style="padding-left:18px;font-size:13px;"></ul>
+    </div>
+  </div>
+</div>
+
+<div class="kanban-board" id="projectKanban">
+  <div class="kanban-col" data-status="todo"><div class="kanban-col-header"><span>To Do</span><span class="badge badge-todo" id="cnt-todo">0</span></div><div class="col-items" id="col-todo"></div></div>
+  <div class="kanban-col" data-status="in_progress"><div class="kanban-col-header"><span>In Progress</span><span class="badge badge-in_progress" id="cnt-in_progress">0</span></div><div class="col-items" id="col-in_progress"></div></div>
+  <div class="kanban-col" data-status="in_review"><div class="kanban-col-header"><span>In Review</span><span class="badge badge-in_review" id="cnt-in_review">0</span></div><div class="col-items" id="col-in_review"></div></div>
+  <div class="kanban-col" data-status="done"><div class="kanban-col-header"><span>Done</span><span class="badge badge-done" id="cnt-done">0</span></div><div class="col-items" id="col-done"></div></div>
+</div>
+
+<!-- Create Task + AI Task Generator Modal -->
+<div class="modal-backdrop" id="taskModal">
+  <div class="modal-box">
+    <div class="modal-header">
+      <h2 style="font-size:17px;font-weight:700;">Create Task</h2>
+      <button class="modal-close" onclick="document.getElementById('taskModal').classList.remove('open')">&times;</button>
+    </div>
+    <form id="createTaskForm">
+      <div class="form-group">
+        <label class="form-label">Task Title</label>
+        <div style="display:flex;gap:8px;">
+          <input type="text" id="tTitle" class="form-control" required placeholder="e.g., Implement OAuth2 Audit Logging">
+          <button type="button" class="btn btn-ai btn-sm" onclick="generateTaskWithAI()" id="aiTaskBtn">AI Suggest</button>
+        </div>
+      </div>
+      <div class="form-group"><label class="form-label">Description</label><textarea id="tDesc" class="form-control" rows="3"></textarea></div>
+      <div class="grid-2" style="margin-bottom:0;">
+        <div class="form-group"><label class="form-label">Priority</label>
+          <select id="tPriority" class="form-control">
+            <option value="low">Low</option><option value="medium" selected>Medium</option><option value="high">High</option><option value="urgent">Urgent</option>
+          </select>
+        </div>
+        <div class="form-group"><label class="form-label">Assignee</label><select id="tAssignee" class="form-control"></select></div>
+      </div>
+      <div class="form-group"><label class="form-label">Suggested Subtasks (one per line)</label><textarea id="tSubtasks" class="form-control" rows="3"></textarea></div>
+      <button type="submit" class="btn btn-primary" style="width:100%;justify-content:center;">Approve &amp; Save Task</button>
+    </form>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const PROJECT_ID = "{{ project_id }}";
+
+function openTaskModal() { document.getElementById("taskModal").classList.add("open"); }
+
+async function loadBoard() {
+  const tasks = await TaskFlow.api(`/tasks?project_id=${PROJECT_ID}`);
+  const cols = { todo: [], in_progress: [], in_review: [], done: [] };
+  tasks.forEach(t => { if (cols[t.status]) cols[t.status].push(t); });
+
+  Object.keys(cols).forEach(st => {
+    document.getElementById(`cnt-${st}`).textContent = cols[st].length;
+    document.getElementById(`col-${st}`).innerHTML = cols[st].map(t => `
+      <div class="kanban-card">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:4px;">
+          <span class="badge badge-${t.priority}">${t.priority}</span>
+          ${t.is_overdue ? '<span class="badge badge-urgent">Overdue</span>' : ''}
+        </div>
+        <div class="kanban-card-title">${TaskFlow.esc(t.title)}</div>
+        <div class="kanban-card-meta">
+          <span>${TaskFlow.esc(t.assignee_name || "Unassigned")}</span>
+          <select onchange="moveTask('${t.id}', this.value)" style="font-size:11px;border:1px solid #e2e8f0;border-radius:5px;padding:2px;">
+            <option value="todo" ${t.status==='todo'?'selected':''}>To Do</option>
+            <option value="in_progress" ${t.status==='in_progress'?'selected':''}>In Progress</option>
+            <option value="in_review" ${t.status==='in_review'?'selected':''}>In Review</option>
+            <option value="done" ${t.status==='done'?'selected':''}>Done</option>
+          </select>
+        </div>
+      </div>`).join("");
+  });
+}
+
+async function moveTask(taskId, newStatus) {
+  try {
+    await TaskFlow.api(`/tasks/${taskId}`, { method: "PATCH", body: JSON.stringify({ status: newStatus }) });
+    TaskFlow.toast("Task status updated", "success");
+    await loadBoard();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+    await loadBoard();
+  }
+}
+
+async function generateTaskWithAI() {
+  const title = document.getElementById("tTitle").value.trim();
+  if (title.length < 3) return TaskFlow.toast("Enter a task title first (min 3 chars).", "error");
+  const btn = document.getElementById("aiTaskBtn");
+  btn.disabled = true; btn.textContent = "...";
+  try {
+    const res = await TaskFlow.api("/ai/task-generator", {
+      method: "POST",
+      body: JSON.stringify({ title, project_id: PROJECT_ID })
+    });
+    document.getElementById("tDesc").value = res.description;
+    document.getElementById("tPriority").value = res.suggested_priority;
+    document.getElementById("tSubtasks").value = (res.suggested_subtasks || []).join("\n");
+    TaskFlow.toast("AI suggestions populated! Review before saving.", "success");
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "AI Suggest";
+  }
+}
+
+async function loadProjectInsights() {
+  try {
+    const res = await TaskFlow.api("/ai/project-insights", {
+      method: "POST",
+      body: JSON.stringify({ project_id: PROJECT_ID })
+    });
+    document.getElementById("insightsSummary").textContent = res.progress_summary;
+    document.getElementById("insightsRisks").innerHTML = res.risks.map(r => `<li>${TaskFlow.esc(r)}</li>`).join("");
+    document.getElementById("insightsRecs").innerHTML = res.recommendations.map(r => `<li>${TaskFlow.esc(r)}</li>`).join("");
+    document.getElementById("insightsPanel").style.display = "block";
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  try {
+    const proj = await TaskFlow.api(`/projects/${PROJECT_ID}`);
+    document.getElementById("projTitle").textContent = proj.name;
+    document.getElementById("projDesc").textContent = proj.description || "Project Kanban Workspace";
+
+    const users = await TaskFlow.api("/users");
+    const employees = users.filter(u => u.role === "employee");
+    document.getElementById("tAssignee").innerHTML = `<option value="">Unassigned</option>` +
+      employees.map(u => `<option value="${u.id}">${TaskFlow.esc(u.full_name)}</option>`).join("");
+    await loadBoard();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+
+  document.getElementById("createTaskForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const subtasks = document.getElementById("tSubtasks").value
+      .split("\n").map(s => s.trim()).filter(Boolean).map(title => ({ title, completed: false }));
+    try {
+      await TaskFlow.api("/tasks", {
+        method: "POST",
+        body: JSON.stringify({
+          title: document.getElementById("tTitle").value,
+          description: document.getElementById("tDesc").value,
+          project_id: PROJECT_ID,
+          priority: document.getElementById("tPriority").value,
+          assignee_id: document.getElementById("tAssignee").value || null,
+          subtasks
+        })
+      });
+      TaskFlow.toast("Task created!", "success");
+      document.getElementById("taskModal").classList.remove("open");
+      document.getElementById("createTaskForm").reset();
+      await loadBoard();
+    } catch (err) {
+      TaskFlow.toast(err.message, "error");
+    }
+  });
+});
+</script>
+{% endblock %}

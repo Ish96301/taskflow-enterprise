@@ -1,0 +1,145 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="page-header">
+  <div>
+    <h1 style="font-size:22px;font-weight:800;">TaskFlow Intelligence</h1>
+    <p class="page-subtitle">Role-aware AI Assistant, Task Generator, and Project Insights</p>
+  </div>
+  <div class="badge badge-active" id="aiQuotaBadge">AI Quota: Loading...</div>
+</div>
+
+<div class="grid-2">
+  <!-- AI Assistant Chat -->
+  <div class="card">
+    <div class="card-header">
+      <span class="card-title">AI Assistant</span>
+      <select id="chatProjSelect" class="form-control" style="width:auto;padding:4px 8px;">
+        <option value="">All Accessible Projects</option>
+      </select>
+    </div>
+    <div class="ai-chat-box" id="aiChatBox">
+      <div class="chat-msg ai">Hello! Ask me about project progress, overdue tasks, risks, or productivity summaries within your role scope.</div>
+    </div>
+    <form id="aiChatForm" style="display:flex;gap:8px;">
+      <input type="text" id="aiChatInput" class="form-control" placeholder="e.g., Which tasks are overdue right now?" required>
+      <button type="submit" class="btn btn-ai">Ask AI</button>
+    </form>
+  </div>
+
+  <!-- AI Task Generator -->
+  <div class="card">
+    <div class="card-header"><span class="card-title">AI Task Generator (Review Before Saving)</span></div>
+    <div class="form-group"><label class="form-label">Task Title</label><input type="text" id="genTitle" class="form-control" placeholder="e.g., Implement API Rate Limiting"></div>
+    <div class="form-group"><label class="form-label">Target Project</label><select id="genProj" class="form-control"></select></div>
+    <div class="form-group"><label class="form-label">Additional Context</label><textarea id="genCtx" class="form-control" rows="2"></textarea></div>
+    <button class="btn btn-ai" onclick="runTaskGen()" id="genBtn">Generate Task Suggestion</button>
+
+    <div id="genResult" style="display:none;margin-top:14px;padding-top:14px;border-top:1px solid #e2e8f0;">
+      <div style="font-weight:700;margin-bottom:4px;">Suggested Description</div>
+      <textarea id="genOutDesc" class="form-control" rows="3" style="margin-bottom:8px;"></textarea>
+      <div style="font-size:12px;margin-bottom:8px;">Priority: <strong id="genOutPrio"></strong> | Suggested Deadline: <strong id="genOutDays"></strong> days</div>
+      <div style="font-weight:700;font-size:12px;margin-bottom:4px;">Subtasks</div>
+      <ul id="genOutSubtasks" style="padding-left:18px;font-size:12px;margin-bottom:10px;"></ul>
+      <button class="btn btn-primary btn-sm" onclick="approveGeneratedTask()" data-roles="super_admin,project_manager">Approve &amp; Save Task</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let lastGen = null;
+
+async function refreshAIStatus() {
+  try {
+    const st = await TaskFlow.api("/ai/status");
+    const badge = document.getElementById("aiQuotaBadge");
+    badge.textContent = st.enabled ? `AI (${st.provider}) — ${st.remaining_this_hour}/${st.hourly_limit} left/hr` : "AI Disabled";
+  } catch {}
+}
+
+function appendMsg(text, who) {
+  const box = document.getElementById("aiChatBox");
+  const div = document.createElement("div");
+  div.className = `chat-msg ${who}`;
+  div.textContent = text;
+  box.appendChild(div);
+  box.scrollTop = box.scrollHeight;
+}
+
+async function runTaskGen() {
+  const title = document.getElementById("genTitle").value.trim();
+  if (title.length < 3) return TaskFlow.toast("Enter a task title (min 3 chars).", "error");
+  const btn = document.getElementById("genBtn");
+  btn.disabled = true; btn.textContent = "Generating...";
+  try {
+    lastGen = await TaskFlow.api("/ai/task-generator", {
+      method: "POST",
+      body: JSON.stringify({
+        title,
+        project_id: document.getElementById("genProj").value || null,
+        context: document.getElementById("genCtx").value
+      })
+    });
+    document.getElementById("genOutDesc").value = lastGen.description;
+    document.getElementById("genOutPrio").textContent = lastGen.suggested_priority.toUpperCase();
+    document.getElementById("genOutDays").textContent = lastGen.suggested_deadline_days;
+    document.getElementById("genOutSubtasks").innerHTML = lastGen.suggested_subtasks.map(s => `<li>${TaskFlow.esc(s)}</li>`).join("");
+    document.getElementById("genResult").style.display = "block";
+    await refreshAIStatus();
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  } finally {
+    btn.disabled = false; btn.textContent = "Generate Task Suggestion";
+  }
+}
+
+async function approveGeneratedTask() {
+  if (!lastGen) return;
+  const pid = document.getElementById("genProj").value;
+  if (!pid) return TaskFlow.toast("Select a target project to save the task.", "error");
+  try {
+    await TaskFlow.api("/tasks", {
+      method: "POST",
+      body: JSON.stringify({
+        title: lastGen.title,
+        description: document.getElementById("genOutDesc").value,
+        project_id: pid,
+        priority: lastGen.suggested_priority,
+        subtasks: lastGen.suggested_subtasks.map(t => ({ title: t, completed: false }))
+      })
+    });
+    TaskFlow.toast("Task approved and saved!", "success");
+  } catch (err) {
+    TaskFlow.toast(err.message, "error");
+  }
+}
+
+document.addEventListener("DOMContentLoaded", async () => {
+  await refreshAIStatus();
+  const projects = await TaskFlow.api("/projects");
+  const opts = projects.map(p => `<option value="${p.id}">${TaskFlow.esc(p.name)}</option>`).join("");
+  document.getElementById("chatProjSelect").innerHTML = `<option value="">All Accessible Projects</option>` + opts;
+  document.getElementById("genProj").innerHTML = `<option value="">Select Project...</option>` + opts;
+
+  document.getElementById("aiChatForm").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const input = document.getElementById("aiChatInput");
+    const q = input.value.trim();
+    if (!q) return;
+    appendMsg(q, "user");
+    input.value = "";
+    try {
+      const res = await TaskFlow.api("/ai/assistant", {
+        method: "POST",
+        body: JSON.stringify({ query: q, project_id: document.getElementById("chatProjSelect").value || null })
+      });
+      appendMsg(`${res.answer}\n\n(${res.scope_note})`, "ai");
+      await refreshAIStatus();
+    } catch (err) {
+      appendMsg(`Error: ${err.message}`, "ai");
+    }
+  });
+});
+</script>
+{% endblock %}
