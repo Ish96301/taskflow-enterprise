@@ -1,23 +1,30 @@
+
 /* TaskFlow Shared Frontend Client */
 const TaskFlow = {
   getToken() {
-    return localStorage.getItem("taskflow_token");
+    return sessionStorage.getItem("taskflow_token");
   },
+
   getUser() {
     try {
-      return JSON.parse(localStorage.getItem("taskflow_user") || "null");
+      return JSON.parse(
+        sessionStorage.getItem("taskflow_user") || "null"
+      );
     } catch {
       return null;
     }
   },
+
   setSession(token, user) {
-    localStorage.setItem("taskflow_token", token);
-    localStorage.setItem("taskflow_user", JSON.stringify(user));
+    sessionStorage.setItem("taskflow_token", token);
+    sessionStorage.setItem("taskflow_user", JSON.stringify(user));
   },
+
   clearSession() {
-    localStorage.removeItem("taskflow_token");
-    localStorage.removeItem("taskflow_user");
+    sessionStorage.removeItem("taskflow_token");
+    sessionStorage.removeItem("taskflow_user");
   },
+
 
   toast(message, type = "info") {
     const container = document.getElementById("toastContainer");
@@ -49,7 +56,7 @@ const TaskFlow = {
       try {
         const err = await resp.json();
         detail = err.detail || detail;
-      } catch {}
+      } catch { }
       throw new Error(detail);
     }
     if (resp.status === 204) return null;
@@ -75,7 +82,7 @@ const TaskFlow = {
           this.toast("Task assignment/status updated in real time", "info");
         }
         window.dispatchEvent(new CustomEvent("taskflow:realtime", { detail: msg }));
-      } catch {}
+      } catch { }
     };
 
     ws.onclose = () => {
@@ -87,7 +94,7 @@ const TaskFlow = {
   async logout() {
     try {
       await fetch("/api/v1/auth/logout", { method: "POST" });
-    } catch {}
+    } catch { }
     this.clearSession();
     window.location.href = "/login";
   },
@@ -131,21 +138,21 @@ const TaskFlow = {
           )
           .join("");
       }
-    } catch {}
+    } catch { }
   },
 
   async markNotifRead(id) {
     try {
       await this.api(`/notifications/${id}/read`, { method: "POST" });
       await this.loadNotifications();
-    } catch {}
+    } catch { }
   },
 
   async markAllNotifsRead() {
     try {
       await this.api("/notifications/read-all", { method: "POST" });
       await this.loadNotifications();
-    } catch {}
+    } catch { }
   },
 
   esc(str) {
@@ -177,16 +184,16 @@ const TaskFlow = {
 
       const activitiesHtml = (data.activities || []).length
         ? data.activities
-            .map(
-              (a) => `
+          .map(
+            (a) => `
           <tr>
             <td style="white-space:nowrap;font-size:12px;color:#64748b;">${a.created_at ? new Date(a.created_at).toLocaleString() : "-"}</td>
             <td><strong>${this.esc(a.actor_name)}</strong></td>
             <td><span class="badge badge-active">${this.esc(a.entity_type || "system")}</span></td>
             <td>${this.esc(a.details)}</td>
           </tr>`
-            )
-            .join("")
+          )
+          .join("")
         : `<tr><td colspan="4" style="text-align:center;color:#64748b;">No activity records found.</td></tr>`;
 
       container.innerHTML = `
@@ -210,7 +217,7 @@ const TaskFlow = {
             </table>
           </div>
         </div>`;
-    } catch {}
+    } catch { }
   },
 };
 

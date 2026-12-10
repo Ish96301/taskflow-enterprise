@@ -24,38 +24,47 @@ def seed_demo_data(db: Database) -> None:
     now = utcnow()
     logger.info("Seeding initial TaskFlow demo dataset...")
 
-    # Departments
-    eng_id = ObjectId()
-    prod_id = ObjectId()
-    design_id = ObjectId()
-    db.departments.insert_many(
-        [
+    
+    # Departments - Idempotent seeding
+    department_data = [
+        {
+            "name": "Engineering",
+            "description": "Core platform, backend APIs, cloud infrastructure, and AI services.",
+        },
+        {
+            "name": "Product Management",
+            "description": "Product strategy, roadmaps, and enterprise customer delivery.",
+        },
+        {
+            "name": "Design & UX",
+            "description": "Design systems, user research, and SaaS interface architecture.",
+        },
+    ]
+
+    department_ids = {}
+
+    for department in department_data:
+        db.departments.update_one(
+            {"name": department["name"]},
             {
-                "_id": eng_id,
-                "name": "Engineering",
-                "description": "Core platform, backend APIs, cloud infrastructure, and AI services.",
-                "head_id": None,
-                "created_at": now,
-                "updated_at": now,
+                "$setOnInsert": {
+                    **department,
+                    "head_id": None,
+                    "created_at": now,
+                    "updated_at": now,
+                }
             },
-            {
-                "_id": prod_id,
-                "name": "Product Management",
-                "description": "Product strategy, roadmaps, and enterprise customer delivery.",
-                "head_id": None,
-                "created_at": now,
-                "updated_at": now,
-            },
-            {
-                "_id": design_id,
-                "name": "Design & UX",
-                "description": "Design systems, user research, and SaaS interface architecture.",
-                "head_id": None,
-                "created_at": now,
-                "updated_at": now,
-            },
-        ]
-    )
+            upsert=True,
+        )
+
+        existing = db.departments.find_one(
+            {"name": department["name"]}
+        )
+        department_ids[department["name"]] = existing["_id"]
+
+    eng_id = department_ids["Engineering"]
+    prod_id = department_ids["Product Management"]
+    design_id = department_ids["Design & UX"]
 
     # Users (1 Super Admin, 1 Project Manager, 3 Employees)
     admin_id = ObjectId()

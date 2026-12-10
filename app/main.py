@@ -1,11 +1,19 @@
+
 """TaskFlow FastAPI application entry point with strict server-side RBAC and WebSockets."""
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import Iterable
+from typing import Iterable, Optional
 
 from bson import ObjectId
-from fastapi import Depends, FastAPI, Request, WebSocket, WebSocketDisconnect
+from fastapi import (
+    FastAPI,
+    Request,
+    WebSocket,
+    WebSocketDisconnect,
+    Depends,
+)
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import HTMLResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
@@ -35,6 +43,9 @@ from app.core.security import (
 )
 from app.services.seed_service import seed_demo_data
 
+logger = logging.getLogger(__name__)
+
+
 BASE_DIR = Path(__file__).resolve().parent
 TEMPLATES_DIR = BASE_DIR / "templates"
 STATIC_DIR = BASE_DIR / "static"
@@ -43,20 +54,29 @@ STATIC_DIR = BASE_DIR / "static"
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Initialize database connection and seed demo data on startup."""
+
     db = db_manager.connect()
-    seed_demo_data(db)
-    yield
-    db_manager.close()
+
+    try:
+        seed_demo_data(db)
+        logger.info("TaskFlow database initialized successfully.")
+        yield
+    finally:
+        db_manager.close()
 
 
 settings = get_settings()
 
 app = FastAPI(
     title="TaskFlow Enterprise API",
-    description="Enterprise Team Project & Task Management System with TaskFlow Intelligence AI.",
+    description=(
+        "Enterprise Team Project & Task Management System "
+        "with TaskFlow Intelligence AI."
+    ),
     version="1.0.0",
     lifespan=lifespan,
 )
+
 
 app.add_middleware(
     CORSMiddleware,
@@ -70,19 +90,29 @@ app.add_middleware(
 @app.middleware("http")
 async def add_security_headers(request: Request, call_next):
     """Attach baseline HTTP security headers."""
+
     response = await call_next(request)
+
     response.headers["X-Content-Type-Options"] = "nosniff"
     response.headers["X-Frame-Options"] = "DENY"
     response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
+
     return response
 
 
 STATIC_DIR.mkdir(parents=True, exist_ok=True)
 TEMPLATES_DIR.mkdir(parents=True, exist_ok=True)
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+app.mount(
+    "/static",
+    StaticFiles(directory=str(STATIC_DIR)),
+    name="static",
+)
+
 templates = Jinja2Templates(directory=str(TEMPLATES_DIR))
 
 API_PREFIX = "/api/v1"
+
 app.include_router(health.router, prefix=API_PREFIX)
 app.include_router(auth.router, prefix=API_PREFIX)
 app.include_router(users.router, prefix=API_PREFIX)
@@ -96,33 +126,96 @@ app.include_router(ai.router, prefix=API_PREFIX)
 
 
 @app.websocket("/api/v1/ws")
-async def websocket_endpoint(websocket: WebSocket, token: str = ""):
-    """Authenticated WebSocket stream for real-time project, task, and notification updates."""
-    raw_token = token or websocket.cookies.get("taskflow_access_token", "")
+async def websocket_endpoint(
+    websocket: WebSocket,
+    token: str = "",
+):
+    """Authenticated WebSocket stream for real-time updates."""
+
+    raw_token = (
+        token
+        or websocket.cookies.get("taskflow_access_token", "")
+    )
+
     if not raw_token:
-        await websocket.close(code=1008)
-        return
-    try:
-        payload = decode_token(raw_token, expected_type="access")
-        user_id = payload.get("sub", "")
-        db = db_manager.connect()
-        if not ObjectId.is_valid(user_id):
-            await websocket.close(code=1008)
-            return
-        user = db.users.find_one({"_id": ObjectId(user_id)})
-        if not user or user.get("status") != "active":
-            await websocket.close(code=1008)
-            return
-    except Exception:
+        logger.warning("WebSocket rejected: authentication token missing.")
         await websocket.close(code=1008)
         return
 
-    await realtime_manager.connect(user_id, websocket)
+    user_id = None
+
     try:
+        # Validate JWT access token.
+        payload = decode_token(
+            raw_token,
+            expected_type="access",
+        )
+
+        user_id = str(payload.get("sub", ""))
+
+        if not ObjectId.is_valid(user_id):
+            logger.warning("WebSocket rejected: invalid user identifier.")
+            await websocket.close(code=1008)
+            return
+
+        # Verify the user against the database.
+        db = db_manager.connect()
+
+        user = db.users.find_one(
+            {
+                "_id": ObjectId(user_id),
+                "status": "active",
+            }
+        )
+
+        if not user:
+            logger.warning(
+                "WebSocket rejected: user is missing or inactive."
+            )
+            await websocket.close(code=1008)
+            return
+
+        # Connect authenticated user.
+        await realtime_manager.connect(
+            user_id,
+            websocket,
+        )
+
+        logger.info(
+            "WebSocket authenticated successfully for user %s.",
+            user_id,
+        )
+
+        # Keep connection alive.
         while True:
             await websocket.receive_text()
+
     except WebSocketDisconnect:
-        realtime_manager.disconnect(user_id, websocket)
+        logger.info(
+            "WebSocket disconnected for user %s.",
+            user_id or "unknown",
+        )
+
+    except Exception:
+        logger.exception(
+            "WebSocket connection failed for user %s.",
+            user_id or "unknown",
+        )
+
+        # Avoid attempting to close an already accepted connection
+        # with an authentication rejection code.
+        try:
+            await websocket.close(code=1011)
+        except Exception:
+            pass
+
+    finally:
+        if user_id:
+            realtime_manager.disconnect(
+                user_id,
+                websocket,
+            )
+
 
 
 def _authorize_page(request: Request, db: Database, allowed_roles: Iterable[UserRole] | None = None):
